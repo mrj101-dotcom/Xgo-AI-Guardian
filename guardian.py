@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Garland AI Guardian — Anti-AI-Hacking Design (starter detector)
-By Joel Garland — Garland AI. Price: US$99 one-off.
+Xgo AI Guardian — Anti-AI-Hacking Design (starter detector)
+By Joel Garland — Xgo AI. Price: US$99 one-off.
 
 DEFENSIVE ONLY. This tool reads a local JSON file of events, scores them
 for AI-like attack patterns, prints alerts, and writes a SUGGESTED
@@ -23,6 +23,8 @@ import argparse
 import json
 import os
 import sys
+
+VERSION = "1.3.2"
 
 # Default thresholds — tune them in config.json for your own site.
 DEFAULTS = {
@@ -48,26 +50,59 @@ DEFAULTS = {
 
 
 def load_config():
-    """Load config.json if present, otherwise use defaults."""
+    """Load config.json if present (next to this file, or in the current
+    folder), otherwise use defaults. A bad config warns and falls back
+    to defaults instead of crashing; bad values are ignored."""
     config = dict(DEFAULTS)
-    if os.path.exists("config.json"):
+    here = os.path.dirname(os.path.abspath(__file__))
+    for path in (os.path.join(here, "config.json"), "config.json"):
+        if os.path.exists(path):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    user = json.load(f)
+                if not isinstance(user, dict):
+                    raise ValueError("config must be a JSON object")
+                for key, value in user.items():
+                    if key in config:
+                        config[key] = value
+            except (OSError, ValueError) as exc:
+                print(f"Warning: could not read config {path} ({exc}); using defaults.")
+            break
+    # Validate numeric thresholds; ignore any that are not numbers.
+    for key in ("requests_per_minute_high", "requests_per_minute_critical",
+                "failed_logins_high", "failed_logins_critical",
+                "alert_threshold_score", "blocklist_threshold_score"):
         try:
-            with open("config.json", encoding="utf-8") as f:
-                user = json.load(f)
-            for key, value in user.items():
-                if key in config:
-                    config[key] = value
-        except (OSError, ValueError) as exc:
-            print(f"Warning: could not read config.json ({exc}); using defaults.")
+            config[key] = int(config[key])
+        except (TypeError, ValueError):
+            print(f"Warning: bad {key} in config; using default {DEFAULTS[key]}.")
+            config[key] = DEFAULTS[key]
+    for key in ("prompt_injection_phrases", "sensitive_paths"):
+        if not isinstance(config.get(key), list):
+            config[key] = DEFAULTS[key]
     return config
 
 
+def _as_number(value, default=0):
+    """Coerce a possibly-missing or text value to a number, safely."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
 def load_events(path):
-    """Load events from a JSON file. Accepts a list, or {"events": [...]}."""
+    """Load events from a JSON file. Accepts a list, or {"events": [...]}.
+    Raises ValueError with a clear message for anything else."""
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
     if isinstance(data, dict):
-        return data.get("events", [])
+        data = data.get("events", [])
+    if not isinstance(data, list):
+        raise ValueError("events file must be a JSON list, or an object with an 'events' list")
+    for e in data:
+        if not isinstance(e, dict):
+            raise ValueError(f"each event must be a JSON object, got: {e!r}")
     return data
 
 
@@ -76,8 +111,8 @@ def score_event(event, config):
     score = 0
     reasons = []
     detail = str(event.get("detail", "")).lower()
-    rpm = event.get("requests_per_minute", 0)
-    failed = event.get("failed_logins", 0)
+    rpm = _as_number(event.get("requests_per_minute", 0))
+    failed = _as_number(event.get("failed_logins", 0))
     event_type = str(event.get("type", "")).lower()
 
     # Prompt injection phrases in the input text.
@@ -124,8 +159,9 @@ def score_event(event, config):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Garland AI Guardian — defensive detector (demo only)."
+        description="Xgo AI Guardian — defensive detector (sample data)."
     )
+    parser.add_argument("--version", action="version", version="%(prog)s " + VERSION)
     parser.add_argument("--demo", action="store_true",
                         help="Run on the included sample_attacks.json")
     parser.add_argument("--file", default=None,
@@ -137,8 +173,8 @@ def main():
     if args.demo:
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                             "sample_attacks.json")
-        print("Garland AI Guardian — SIMULATED demo data only.")
-        print("This is a training demo. No real attacks, no live traffic.\n")
+        print("Xgo AI Guardian — sample data only.")
+        print("No real attacks, no live traffic.\n")
     elif args.file:
         path = args.file
     else:
@@ -148,6 +184,10 @@ def main():
 
     try:
         events = load_events(path)
+    except FileNotFoundError:
+        print(f"Error: events file not found: {path}")
+        print("Try: python3 guardian.py --demo")
+        return 1
     except (OSError, ValueError) as exc:
         print(f"Error: could not load events from {path}: {exc}")
         return 1
@@ -174,21 +214,25 @@ def main():
 
     print(f"\n{len(alerts)} alert(s) from {len(events)} events.")
 
-    with open(args.output, "w", encoding="utf-8") as f:
-        f.write("# Garland AI Guardian — SUGGESTED blocklist\n")
-        f.write("# Human review required. This tool blocks NOTHING by itself.\n")
-        f.write("# Check each IP yourself before blocking it anywhere.\n")
-        f.write("# No alerts does not mean a system is safe.\n")
-        if blocklist:
-            for ip, count in sorted(blocklist.items()):
-                f.write(f"{ip}  # {count} high-score event(s)\n")
-            print(f"\nSuggested blocklist ({len(blocklist)} IP(s)) written to {args.output}")
-            print("Review it yourself before blocking anything.")
-        else:
-            f.write("# No IPs reached the blocklist threshold.\n")
-            print(f"\nNo IPs reached the blocklist threshold. File written to {args.output}")
+    try:
+        with open(args.output, "w", encoding="utf-8") as f:
+            f.write("# Xgo AI Guardian — SUGGESTED blocklist\n")
+            f.write("# Human review required. This tool blocks NOTHING by itself.\n")
+            f.write("# Check each IP yourself before blocking it anywhere.\n")
+            f.write("# No alerts does not mean a system is safe.\n")
+            if blocklist:
+                for ip, count in sorted(blocklist.items()):
+                    f.write(f"{ip}  # {count} high-score event(s)\n")
+                print(f"\nSuggested blocklist ({len(blocklist)} IP(s)) written to {args.output}")
+                print("Review it yourself before blocking anything.")
+            else:
+                f.write("# No IPs reached the blocklist threshold.\n")
+                print(f"\nNo IPs reached the blocklist threshold. File written to {args.output}")
+    except OSError as exc:
+        print(f"Error: could not write blocklist to {args.output}: {exc}")
+        return 1
 
-    print("\nReminder: demo / educational only. Not a firewall, WAF, or audit.")
+    print("\nReminder: not a firewall, WAF, or audit. Human review required.")
     return 0
 
 

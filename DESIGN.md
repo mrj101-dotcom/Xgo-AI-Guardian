@@ -1,6 +1,6 @@
-# Garland AI Guardian — Anti-AI-Hacking Design
+# Xgo AI Guardian — Anti-AI-Hacking Design
 
-**By Joel Garland — Garland AI**
+**By Joel Garland — Xgo AI**
 **Price: US$99 one-off**
 **Status: Design + starter detector. Demo / educational only.**
 
